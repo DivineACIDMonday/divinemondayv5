@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Naturschutz Karte</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English&family=Cormorant+Garamond:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --ink: #1a1410;
+  --parchment: #f2ead8;
+  --parchment2: #e8dcc4;
+  --forest: #3d5a3e;
+  --stand: #7a3b1e;
+  --shadow: 2px 3px 8px rgba(26,20,16,0.22);
+}
+html, body {
+  height: 100%; width: 100%;
+  background: var(--parchment);
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  color: var(--ink); overflow: hidden; position: fixed;
+}
+#map { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
+
+/* ── HELP OVERLAY ── */
+#help {
+  position: fixed; inset: 0; z-index: 9000;
+  background: rgba(242,234,216,0.98);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: flex-start;
+  overflow-y: auto; padding: 32px 24px 48px;
+}
+#help h1 {
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 22px; font-weight: normal;
+  letter-spacing: 0.08em; margin-bottom: 6px;
+  text-align: center;
+}
+#help .subtitle {
+  font-size: 12px; letter-spacing: 0.12em; opacity: 0.55;
+  text-transform: uppercase; margin-bottom: 28px; text-align: center;
+}
+#help .section {
+  width: 100%; max-width: 420px;
+  border-top: 1px solid rgba(26,20,16,0.15);
+  padding: 16px 0 4px;
+  margin-bottom: 4px;
+}
+#help .section h3 {
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 14px; font-weight: normal;
+  letter-spacing: 0.1em; margin-bottom: 10px;
+  text-transform: uppercase;
+}
+#help .section p, #help .section li {
+  font-size: 13px; line-height: 1.75; opacity: 0.8;
+}
+#help .section ul { padding-left: 16px; }
+#help .leg-preview {
+  display: flex; flex-direction: column; gap: 10px; margin-top: 6px;
+}
+#help .leg-item {
+  display: flex; align-items: flex-start; gap: 12px;
+}
+#help .leg-icon { flex-shrink: 0; margin-top: 3px; }
+#help .leg-text { font-size: 13px; line-height: 1.6; }
+#help .leg-text strong { font-weight: 600; }
+#help-close {
+  margin-top: 28px;
+  background: var(--ink); color: var(--parchment);
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase;
+  border: none; padding: 14px 44px; cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+
+/* ── LANG TABS ── */
+#lang-tabs {
+  display: flex; gap: 0; margin-bottom: 22px;
+  border: 1px solid rgba(26,20,16,0.2);
+  width: 100%; max-width: 420px;
+}
+.lang-tab {
+  flex: 1; text-align: center;
+  padding: 9px 4px; cursor: pointer;
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 12px; letter-spacing: 0.1em;
+  border: none; background: transparent; color: var(--ink);
+  opacity: 0.45; transition: opacity 0.15s, background 0.15s;
+  touch-action: manipulation;
+}
+.lang-tab:not(:last-child) { border-right: 1px solid rgba(26,20,16,0.2); }
+.lang-tab.active { background: var(--ink); color: var(--parchment); opacity: 1; }
+.lang-panel { display: none; width: 100%; max-width: 420px; }
+.lang-panel.active { display: block; }
+
+/* ── COMPASS ── */
+#compass {
+  position: fixed; top: 16px; right: 16px;
+  width: 76px; height: 76px; z-index: 1000;
+  filter: drop-shadow(var(--shadow));
+  pointer-events: none;
+}
+
+/* ── BUTTONS ROW ── */
+#btn-row {
+  position: fixed;
+  bottom: max(28px, env(safe-area-inset-bottom, 28px));
+  left: 50%; transform: translateX(-50%);
+  z-index: 1000;
+  display: flex; gap: 8px; align-items: center;
+}
+.map-btn {
+  background: var(--ink); color: var(--parchment);
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase;
+  border: none; padding: 14px 28px; cursor: pointer;
+  box-shadow: var(--shadow);
+  -webkit-touch-callout: none; -webkit-user-select: none;
+  touch-action: manipulation; white-space: nowrap;
+  transition: background 0.2s;
+}
+.map-btn:active { opacity: 0.8; }
+.map-btn.loading { background: var(--forest); pointer-events: none; }
+.map-btn.secondary {
+  background: var(--parchment2); color: var(--ink);
+  font-size: 11px; padding: 14px 16px; letter-spacing: 0.1em;
+  border: 1px solid rgba(26,20,16,0.2);
+}
+.map-btn.secondary:active { background: #d4c8a8; }
+
+/* ── LEGEND ── */
+#legend {
+  position: fixed;
+  bottom: max(28px, env(safe-area-inset-bottom, 28px));
+  left: 16px; z-index: 1000;
+  background: rgba(242,234,216,0.95);
+  border: 1px solid rgba(26,20,16,0.2);
+  padding: 10px 13px; box-shadow: var(--shadow);
+  font-size: 11px; line-height: 2.2; letter-spacing: 0.04em;
+}
+.leg-row { display: flex; align-items: center; gap: 7px; }
+.swatch { width: 16px; height: 10px; border: 1.5px solid; flex-shrink: 0; }
+.swatch.national  { background: rgba(26,107,74,0.2);  border-color: #1a4a3a; border-style: solid; }
+.swatch.biosphere { background: rgba(122,74,154,0.15); border-color: #5a3a7a; border-style: dashed; border-dash: 10px; }
+.swatch.reserve   { background: rgba(90,154,58,0.14);  border-color: #3a7a2a; border-style: dashed; }
+.swatch.stand    { background: var(--stand); border-color: var(--stand); border-radius: 50%; width: 9px; height: 9px; }
+
+/* ── STATUS ── */
+#status {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top, 16px));
+  left: 50%; transform: translateX(-50%);
+  z-index: 1000;
+  background: rgba(242,234,216,0.96);
+  border: 1px solid rgba(26,20,16,0.2);
+  padding: 6px 14px; font-size: 11px; letter-spacing: 0.07em;
+  box-shadow: var(--shadow); pointer-events: none;
+  opacity: 0; transition: opacity 0.3s; white-space: nowrap;
+  max-width: 82vw; overflow: hidden; text-overflow: ellipsis;
+}
+#status.visible { opacity: 1; }
+
+/* ── LOADING BAR ── */
+#loading-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 3px;
+  background: var(--forest);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform 0.5s ease; z-index: 2000;
+}
+#loading-bar.active { transform: scaleX(0.65); }
+#loading-bar.done   { transform: scaleX(1); transition: transform 0.2s; }
+
+/* ── CACHE INDICATOR ── */
+#cache-info {
+  position: fixed; top: max(16px, env(safe-area-inset-top,16px)); right: 110px;
+  z-index: 1000; font-size: 10px; letter-spacing: 0.06em;
+  color: var(--forest); opacity: 0; transition: opacity 0.4s;
+  pointer-events: none;
+}
+#cache-info.visible { opacity: 1; }
+
+/* ── LEAFLET OVERRIDES ── */
+.leaflet-tooltip {
+  background: var(--parchment) !important; border: 1px solid var(--ink) !important;
+  border-radius: 0 !important; font-family: 'Cormorant Garamond', Georgia, serif !important;
+  font-size: 13px !important; color: var(--ink) !important;
+  box-shadow: var(--shadow) !important; padding: 5px 10px !important;
+}
+.leaflet-control-attribution { font-family: 'Cormorant Garamond', serif !important; font-size: 10px !important; background: rgba(242,234,216,0.85) !important; }
+.leaflet-control-zoom a { background: rgba(242,234,216,0.95) !important; color: var(--ink) !important; border-color: rgba(26,20,16,0.25) !important; width: 34px !important; height: 34px !important; line-height: 34px !important; font-size: 18px !important; }
+.leaflet-top.leaflet-right { top: 104px !important; right: 16px !important; }
+</style>
+</head>
+<body>
+
+<!-- HELP OVERLAY -->
+<div id="help">
+  <h1>Naturschutz Karte</h1>
+  <div class="subtitle">Deutschland · Nature Protection Map</div>
+
+  <div id="lang-tabs">
+    <button class="lang-tab active" data-lang="de">Deutsch</button>
+    <button class="lang-tab" data-lang="en">English</button>
+    <button class="lang-tab" data-lang="nl">Nederlands</button>
+  </div>
+
+  <!-- DEUTSCH -->
+  <div class="lang-panel active" id="panel-de">
+    <div class="section">
+      <h3>Legende</h3>
+      <div class="leg-preview">
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="28" height="16" viewBox="0 0 28 16"><rect x="1" y="1" width="26" height="14" fill="rgba(74,124,63,0.08)" stroke="#4a7c3f" stroke-width="1.5" stroke-dasharray="5,3"/></svg></div>
+          <div class="leg-text"><strong>Naturschutzgebiet</strong> — Gesetzlich geschütztes Gebiet. Grüne gestrichelte Grenze. Betreten kann eingeschränkt sein, Flora und Fauna sind geschützt.</div>
+        </div>
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="28" height="16" viewBox="0 0 28 16"><rect x="1" y="1" width="26" height="14" fill="rgba(42,95,74,0.08)" stroke="#2a5f4a" stroke-width="2"/></svg></div>
+          <div class="leg-text"><strong>Nationalpark / Biosphäre</strong> — Höchste Schutzstufe. Durchgezogene blaugrüne Grenze. Strenge Verwaltung, oft Kernzonen ohne Zugang.</div>
+        </div>
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="16" height="22" viewBox="0 0 16 22"><polygon points="3,7 8,1 13,7" fill="#5c2a10"/><rect x="4" y="7" width="8" height="5" fill="#9b4e28"/><rect x="6" y="8.2" width="2.5" height="2.5" fill="rgba(242,234,216,0.8)"/><rect x="2" y="12" width="12" height="2.5" fill="#7a3b1e"/><line x1="4" y1="14.5" x2="1.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/><line x1="12" y1="14.5" x2="14.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+          <div class="leg-text"><strong>Jagd-Hochstand</strong> — Erhöhter Jagdansitz aus Holz. Wird von Jägern als Beobachtungsposten genutzt. Steht in und am Rand von Wäldern.</div>
+        </div>
+      </div>
+    </div>
+    <div class="section">
+      <h3>Bedienung</h3>
+      <ul>
+        <li>Auf mindestens Zoomstufe 9 hereinzoomen — dann laden die Gebiete automatisch</li>
+        <li>Auf ein grünes Gebiet tippen, um den Namen zu sehen</li>
+        <li><em>Standort bestimmen</em> drücken, um die GPS-Position auf der Karte anzuzeigen</li>
+        <li>Sie sehen selbst, ob Sie sich in einem Schutzgebiet befinden</li>
+        <li>Bereits besuchte Gebiete werden gespeichert — beim Zurückkehren lädt die Karte sofort</li>
+      </ul>
+    </div>
+    <div class="section">
+      <h3>Datenverbrauch</h3>
+      <p>Die App lädt nur Daten für den sichtbaren Kartenausschnitt. Eine durchschnittliche Sitzung verbraucht 1–5 MB. Bereits geladene Gebiete werden lokal gespeichert und verbrauchen kein Datenvolumen mehr.</p>
+    </div>
+    <div class="section">
+      <h3>Überlappende Gebiete</h3>
+      <p>Gebiete können sich überlappen — das ist korrekt. Ein Nationalpark enthält oft mehrere Naturschutzgebiete. Auf eine Grenze tippen, um zu sehen, welches Gebiet es ist.</p>
+    </div>
+  </div>
+
+  <!-- ENGLISH -->
+  <div class="lang-panel" id="panel-en">
+    <div class="section">
+      <h3>Legend</h3>
+      <div class="leg-preview">
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="28" height="16" viewBox="0 0 28 16"><rect x="1" y="1" width="26" height="14" fill="rgba(74,124,63,0.08)" stroke="#4a7c3f" stroke-width="1.5" stroke-dasharray="5,3"/></svg></div>
+          <div class="leg-text"><strong>Naturschutzgebiet</strong> — legally protected nature reserve. Green dashed border. Access may be restricted; flora and fauna are protected.</div>
+        </div>
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="28" height="16" viewBox="0 0 28 16"><rect x="1" y="1" width="26" height="14" fill="rgba(42,95,74,0.08)" stroke="#2a5f4a" stroke-width="2"/></svg></div>
+          <div class="leg-text"><strong>Nationalpark / Biosphere</strong> — highest level of protection. Solid blue-green border. Strictly managed, often with no-access core zones.</div>
+        </div>
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="16" height="22" viewBox="0 0 16 22"><polygon points="3,7 8,1 13,7" fill="#5c2a10"/><rect x="4" y="7" width="8" height="5" fill="#9b4e28"/><rect x="6" y="8.2" width="2.5" height="2.5" fill="rgba(242,234,216,0.8)"/><rect x="2" y="12" width="12" height="2.5" fill="#7a3b1e"/><line x1="4" y1="14.5" x2="1.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/><line x1="12" y1="14.5" x2="14.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+          <div class="leg-text"><strong>Hunting Stand (Hochstand)</strong> — elevated wooden hunting platform. Used by hunters as an observation post. Found in and at the edge of forests.</div>
+        </div>
+      </div>
+    </div>
+    <div class="section">
+      <h3>How to use</h3>
+      <ul>
+        <li>Zoom in to at least level 9 — protected areas load automatically</li>
+        <li>Tap a green area to see its name</li>
+        <li>Press <em>Standort bestimmen</em> to place your GPS position on the map</li>
+        <li>You can see for yourself whether you are inside a protected area</li>
+        <li>Areas you have already viewed are saved — revisiting them loads instantly</li>
+      </ul>
+    </div>
+    <div class="section">
+      <h3>Data usage</h3>
+      <p>The app only loads data for the visible map area. A typical session uses 1–5 MB. Previously loaded areas are stored locally and use no further data.</p>
+    </div>
+    <div class="section">
+      <h3>Overlapping areas</h3>
+      <p>Areas can overlap — this is accurate. A national park often contains several nature reserves. Tap a border to see which area it belongs to.</p>
+    </div>
+  </div>
+
+  <!-- NEDERLANDS -->
+  <div class="lang-panel" id="panel-nl">
+    <div class="section">
+      <h3>Legenda</h3>
+      <div class="leg-preview">
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="28" height="16" viewBox="0 0 28 16"><rect x="1" y="1" width="26" height="14" fill="rgba(74,124,63,0.08)" stroke="#4a7c3f" stroke-width="1.5" stroke-dasharray="5,3"/></svg></div>
+          <div class="leg-text"><strong>Naturschutzgebiet</strong> — wettelijk beschermd natuurgebied. Groene stippelgrens. Betreding kan beperkt zijn; flora en fauna zijn beschermd.</div>
+        </div>
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="28" height="16" viewBox="0 0 28 16"><rect x="1" y="1" width="26" height="14" fill="rgba(42,95,74,0.08)" stroke="#2a5f4a" stroke-width="2"/></svg></div>
+          <div class="leg-text"><strong>Nationalpark / Biospheer</strong> — hoogste beschermingsniveau. Doorgetrokken blauwgroene grens. Strikt beheer, vaak kernzones zonder toegang.</div>
+        </div>
+        <div class="leg-item">
+          <div class="leg-icon"><svg width="16" height="22" viewBox="0 0 16 22"><polygon points="3,7 8,1 13,7" fill="#5c2a10"/><rect x="4" y="7" width="8" height="5" fill="#9b4e28"/><rect x="6" y="8.2" width="2.5" height="2.5" fill="rgba(242,234,216,0.8)"/><rect x="2" y="12" width="12" height="2.5" fill="#7a3b1e"/><line x1="4" y1="14.5" x2="1.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/><line x1="12" y1="14.5" x2="14.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+          <div class="leg-text"><strong>Jagd-Hochstand</strong> — verhoogde houten jachttoren. Wordt door jagers gebruikt als uitkijkpost. Staat in en aan de rand van bossen.</div>
+        </div>
+      </div>
+    </div>
+    <div class="section">
+      <h3>Gebruik</h3>
+      <ul>
+        <li>Zoom in tot minimaal zoomniveau 9 — dan laden de gebieden automatisch</li>
+        <li>Tik op een groen gebied om de naam te zien</li>
+        <li>Druk op <em>Standort bestimmen</em> om je GPS-positie op de kaart te zetten</li>
+        <li>Je ziet zelf of je in een beschermd gebied staat</li>
+        <li>Gebieden die je al bekeken hebt worden opgeslagen — bij terugkeren laadt de kaart direct</li>
+      </ul>
+    </div>
+    <div class="section">
+      <h3>Datagebruik</h3>
+      <p>De app laadt alleen data voor het zichtbare stuk kaart. Een gemiddelde sessie gebruikt 1–5 MB. Eerder geladen gebieden worden lokaal bewaard en kosten geen extra data meer.</p>
+    </div>
+    <div class="section">
+      <h3>Overlappende gebieden</h3>
+      <p>Gebieden kunnen elkaar overlappen — dat klopt. Een Nationalpark bevat vaak meerdere Naturschutzgebiete. Tik op een grens om te zien welk gebied het is.</p>
+    </div>
+  </div>
+
+  <button id="help-close" class="map-btn">Kaart öffnen / Open map / Kaart openen</button>
+</div>
+
+<div id="loading-bar"></div>
+<div id="map"></div>
+<div id="status"></div>
+<div id="cache-info"></div>
+
+<svg id="compass" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="50" cy="50" r="46" fill="rgba(242,234,216,0.94)" stroke="#1a1410" stroke-width="1.5"/>
+  <circle cx="50" cy="50" r="40" fill="none" stroke="#1a1410" stroke-width="0.4" stroke-dasharray="2,5"/>
+  <text x="50" y="16"  text-anchor="middle" font-family="'IM Fell English',Georgia,serif" font-size="12" fill="#1a1410" font-weight="bold">N</text>
+  <text x="50" y="91"  text-anchor="middle" font-family="'IM Fell English',Georgia,serif" font-size="10" fill="#1a1410">S</text>
+  <text x="89" y="54"  text-anchor="middle" font-family="'IM Fell English',Georgia,serif" font-size="10" fill="#1a1410">O</text>
+  <text x="11" y="54"  text-anchor="middle" font-family="'IM Fell English',Georgia,serif" font-size="10" fill="#1a1410">W</text>
+  <polygon points="50,22 46.5,50 50,57 53.5,50" fill="#8b1a1a"/>
+  <polygon points="50,78 46.5,50 50,57 53.5,50" fill="#1a1410"/>
+  <circle cx="50" cy="50" r="3.5" fill="#1a1410"/>
+  <circle cx="50" cy="50" r="1.5" fill="rgba(242,234,216,0.9)"/>
+</svg>
+
+<div id="legend">
+  <div class="leg-row"><div class="swatch national"></div> Nationalpark</div>
+  <div class="leg-row"><div class="swatch biosphere"></div> Biosphärenreservat</div>
+  <div class="leg-row"><div class="swatch reserve"></div> Naturschutzgebiet</div>
+  <div class="leg-row"><div class="swatch stand"></div> Jagd-Hochstand</div>
+</div>
+
+<div id="btn-row">
+  <button class="map-btn secondary" id="help-btn">?</button>
+  <button class="map-btn" id="locate-btn">⊕ Standort bestimmen</button>
+  <button class="map-btn secondary" id="clear-btn" title="Cache wissen">⌫</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ══════════════════════════════════════════════
+//  HELP
+// ══════════════════════════════════════════════
+document.getElementById('help-close').addEventListener('click', () => {
+  document.getElementById('help').style.display = 'none';
+  // Force Leaflet to recalculate map size after overlay closes
+  setTimeout(() => { map.invalidateSize(true); scheduleFetch(); }, 100);
+});
+
+// language tabs
+document.querySelectorAll('.lang-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.lang-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.lang-panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-' + tab.dataset.lang).classList.add('active');
+  });
+});
+
+document.getElementById('help-btn').addEventListener('click', () => {
+  document.getElementById('help').style.display = 'flex';
+});
+
+// ══════════════════════════════════════════════
+//  MAP
+// ══════════════════════════════════════════════
+const map = L.map('map', {
+  center: [51.1657, 10.4515], zoom: 8,
+  zoomControl: true, tap: false, tapTolerance: 15,
+});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OSM</a> © <a href="https://carto.com/">CARTO</a>',
+  subdomains: 'abcd', maxZoom: 19, detectRetina: true,
+}).addTo(map);
+
+const protectedLayer = L.layerGroup().addTo(map);
+const standsLayer    = L.layerGroup().addTo(map);
+let   userMarker     = null;
+
+// ══════════════════════════════════════════════
+//  UI HELPERS
+// ══════════════════════════════════════════════
+const loadingBar = document.getElementById('loading-bar');
+const statusEl   = document.getElementById('status');
+const cacheEl    = document.getElementById('cache-info');
+let   statusTimer = null;
+
+function showStatus(msg, duration) {
+  statusEl.textContent = msg;
+  statusEl.classList.add('visible');
+  clearTimeout(statusTimer);
+  if (duration > 0) statusTimer = setTimeout(() => statusEl.classList.remove('visible'), duration);
+}
+function showCache(msg) {
+  cacheEl.textContent = msg;
+  cacheEl.classList.add('visible');
+  setTimeout(() => cacheEl.classList.remove('visible'), 2000);
+}
+function barStart() { loadingBar.classList.remove('done'); loadingBar.classList.add('active'); }
+function barDone()  { loadingBar.classList.add('done'); setTimeout(() => loadingBar.classList.remove('active','done'), 500); }
+
+// ══════════════════════════════════════════════
+//  TILE-BASED CACHE (IndexedDB)
+//  Uses fixed zoom-8 tiles as cache keys
+//  so the same geographic area is always the same key
+// ══════════════════════════════════════════════
+const DB_NAME    = 'NaturschutzCache';
+const DB_VERSION = 1;
+const STORE      = 'tiles';
+const CACHE_DAYS = 14; // expire after 14 days
+
+let db = null;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = e => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains(STORE)) {
+        d.createObjectStore(STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = e => { db = e.target.result; resolve(db); };
+    req.onerror   = () => reject(req.error);
+  });
+}
+
+function dbGet(key) {
+  return new Promise((resolve) => {
+    if (!db) { resolve(null); return; }
+    const tx  = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).get(key);
+    req.onsuccess = () => {
+      const rec = req.result;
+      if (!rec) { resolve(null); return; }
+      // expire check
+      const age = Date.now() - rec.ts;
+      if (age > CACHE_DAYS * 86400000) { resolve(null); return; }
+      resolve(rec.elements);
+    };
+    req.onerror = () => resolve(null);
+  });
+}
+
+function dbSet(key, elements) {
+  if (!db) return;
+  const tx = db.transaction(STORE, 'readwrite');
+  tx.objectStore(STORE).put({ key, elements, ts: Date.now() });
+}
+
+function dbClear() {
+  return new Promise((resolve) => {
+    if (!db) { resolve(); return; }
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).clear().onsuccess = () => resolve();
+  });
+}
+
+async function getCacheSize() {
+  if (!db) return 0;
+  return new Promise(resolve => {
+    const tx  = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).count();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror   = () => resolve(0);
+  });
+}
+
+// Break viewport into fixed 2-degree grid tiles
+// Larger tiles = fewer requests = faster overall
+function getViewportTiles(south, west, north, east) {
+  const GRID = 2.0;
+  const tiles = [];
+  const sSnap = Math.floor(south / GRID) * GRID;
+  const wSnap = Math.floor(west  / GRID) * GRID;
+  for (let lat = sSnap; lat < north; lat += GRID) {
+    for (let lon = wSnap; lon < east; lon += GRID) {
+      const ts = lat.toFixed(1);
+      const tw = lon.toFixed(1);
+      const tn = (lat + GRID).toFixed(1);
+      const te = (lon + GRID).toFixed(1);
+      tiles.push({ key: `${ts},${tw},${tn},${te}`, s: ts, w: tw, n: tn, e: te });
+    }
+  }
+  return tiles;
+}
+
+// Session cache — instant, no DB overhead
+const sessionCache = new Map();
+
+// ══════════════════════════════════════════════
+//  OVERPASS
+// ══════════════════════════════════════════════
+const ENDPOINTS = [
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
+];
+
+async function overpassFetch(query) {
+  let lastErr;
+  for (const url of ENDPOINTS) {
+    try {
+      const fetchP   = fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(query),
+      });
+      const timeoutP = new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 32000));
+      const res = await Promise.race([fetchP, timeoutP]);
+      if (res.status === 429) { lastErr = '429'; console.warn('Rate limited:', url); continue; }
+      if (!res.ok) { lastErr = 'HTTP ' + res.status; continue; }
+      const data = await res.json();
+      if (data && Array.isArray(data.elements)) return data.elements;
+    } catch(e) {
+      lastErr = e.message;
+      console.warn('Endpoint failed:', url, e.message);
+    }
+  }
+  throw new Error('Overpass nicht erreichbar: ' + lastErr);
+}
+
+// ══════════════════════════════════════════════
+//  VIEWPORT FETCH WITH CACHE
+// ══════════════════════════════════════════════
+let fetchTimer  = null;
+let lastTileKey = '';
+let fetching    = false;
+
+function scheduleFetch() {
+  clearTimeout(fetchTimer);
+  fetchTimer = setTimeout(fetchViewport, 800);
+}
+
+function buildQuery(bbox) {
+  return `[out:json][timeout:30];(
+    relation["boundary"="protected_area"](${bbox});
+    relation["leisure"="nature_reserve"](${bbox});
+    relation["boundary"="national_park"](${bbox});
+    way["leisure"="nature_reserve"](${bbox});
+    way["boundary"="protected_area"](${bbox});
+    way["boundary"="national_park"](${bbox});
+    node["man_made"="hunting_stand"](${bbox});
+    way["man_made"="hunting_stand"](${bbox});
+  );out geom qt;`;
+}
+
+async function fetchViewport() {
+  if (fetching) return;
+  const z = map.getZoom();
+  if (z < 8) {
+    showStatus('Zoom in om data te laden (niveau 8+)', 0);
+    return;
+  }
+  statusEl.classList.remove('visible');
+
+  const b     = map.getBounds();
+  const tiles = getViewportTiles(b.getSouth(), b.getWest(), b.getNorth(), b.getEast());
+
+  // split cached vs missing
+  const missing    = [];
+  const allElements = [];
+
+  for (const tile of tiles) {
+    if (sessionCache.has(tile.key)) {
+      allElements.push(...sessionCache.get(tile.key));
+      continue;
+    }
+    const cached = await dbGet(tile.key);
+    if (cached) {
+      sessionCache.set(tile.key, cached);
+      allElements.push(...cached);
+      continue;
+    }
+    missing.push(tile);
+  }
+
+  // render cached data immediately — don't wait for network
+  if (allElements.length > 0) renderElements(allElements);
+  if (missing.length === 0) { showCache('↩ uit cache'); return; }
+
+  // dedup check
+  const missingKeys = missing.map(t => t.key).sort().join('|');
+  if (missingKeys === lastTileKey) return;
+  lastTileKey = missingKeys;
+
+  fetching = true;
+  barStart();
+
+  let loaded = 0;
+  const total = missing.length;
+  showStatus(`Laden 0 / ${total}…`, 0);
+
+  // fetch ALL tiles in PARALLEL — biggest speed win
+  const fetchPromises = missing.map(async tile => {
+    const bbox = `${tile.s},${tile.w},${tile.n},${tile.e}`;
+    try {
+      const elements = await overpassFetch(buildQuery(bbox));
+      sessionCache.set(tile.key, elements);
+      dbSet(tile.key, elements);
+
+      // progressive: render as each tile arrives
+      loaded++;
+      showStatus(`Laden ${loaded} / ${total}…`, 0);
+      const soFar = [...allElements];
+      for (const [k, v] of sessionCache) soFar.push(...v);
+      renderElements(soFar);
+
+      return elements;
+    } catch(err) {
+      loaded++;
+      console.error('Tile failed:', tile.key, err.message);
+      return [];
+    }
+  });
+
+  await Promise.all(fetchPromises);
+
+  // final render with everything
+  const finalElements = [];
+  for (const [k, v] of sessionCache) finalElements.push(...v);
+  renderElements(finalElements);
+
+  const areas  = finalElements.filter(e => e.tags?.man_made !== 'hunting_stand').length;
+  const stands = finalElements.filter(e => e.tags?.man_made === 'hunting_stand').length;
+  showStatus(`${areas} Schutzgebiete · ${stands} Hochstände`, 4000);
+  barDone();
+  fetching = false;
+}
+
+// ══════════════════════════════════════════════
+//  ICONS
+// ══════════════════════════════════════════════
+const standIcon = L.divIcon({
+  className: '',
+  iconSize: [16, 22], iconAnchor: [8, 22],
+  html: `<svg width="16" height="22" viewBox="0 0 16 22" xmlns="http://www.w3.org/2000/svg">
+    <polygon points="3,7 8,1 13,7" fill="#5c2a10"/>
+    <rect x="4" y="7" width="8" height="5" fill="#9b4e28"/>
+    <rect x="6" y="8.2" width="2.5" height="2.5" fill="rgba(242,234,216,0.8)"/>
+    <rect x="2" y="12" width="12" height="2.5" fill="#7a3b1e"/>
+    <line x1="4"  y1="14.5" x2="1.5"  y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="12" y1="14.5" x2="14.5" y2="22" stroke="#7a3b1e" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>`
+});
+
+// ══════════════════════════════════════════════
+//  RENDER
+// ══════════════════════════════════════════════
+function simplifyCoords(coords, tolerance) {
+  // Douglas-Peucker lite — reduce polygon point count
+  if (coords.length <= 4) return coords;
+  const out = [coords[0]];
+  for (let i = 1; i < coords.length - 1; i++) {
+    const [la, lo] = coords[i];
+    const [pb, pb2] = [coords[i-1], coords[i+1]];
+    const dlat = Math.abs(la - pb[0]);
+    const dlon = Math.abs(lo - pb[1]);
+    if (dlat > tolerance || dlon > tolerance) out.push(coords[i]);
+  }
+  out.push(coords[coords.length - 1]);
+  return out;
+}
+
+function renderElements(elements) {
+  protectedLayer.clearLayers();
+  standsLayer.clearLayers();
+
+  // simplification tolerance — smaller = more detail
+  const z   = map.getZoom();
+  const tol = z >= 12 ? 0.00005 : z >= 10 ? 0.0002 : 0.0008;
+
+  elements.forEach(el => {
+    const tags = el.tags || {};
+    const name = tags.name || tags['name:de'] || tags['name:en'] || '';
+
+    // ── hunting stands ──
+    if (tags.man_made === 'hunting_stand') {
+      if (el.type === 'node' && el.lat != null) {
+        L.marker([el.lat, el.lon], { icon: standIcon })
+          .bindTooltip('Jagd-Hochstand' + (name ? ': ' + name : ''), { direction: 'top', offset: [0,-20] })
+          .addTo(standsLayer);
+      }
+      if (el.type === 'way' && el.geometry?.length) {
+        const lats = el.geometry.map(p => p.lat);
+        const lons = el.geometry.map(p => p.lon);
+        const clat = lats.reduce((a,b)=>a+b,0)/lats.length;
+        const clon = lons.reduce((a,b)=>a+b,0)/lons.length;
+        L.marker([clat, clon], { icon: standIcon })
+          .bindTooltip('Jagd-Hochstand' + (name ? ': ' + name : ''), { direction: 'top', offset: [0,-20] })
+          .addTo(standsLayer);
+      }
+      return;
+    }
+
+    // ── classify into 3 distinct visual tiers ──
+    const isNational =
+      tags.boundary === 'national_park' ||
+      (tags.protect_class && parseInt(tags.protect_class) <= 2);
+
+    const isBiosphere =
+      tags.boundary === 'biosphere_reserve' ||
+      (tags.protect_class && parseInt(tags.protect_class) === 3);
+
+    let style, tipLabel;
+
+    if (isNational) {
+      // Nationalpark — deep teal solid border, visible fill
+      style = {
+        color: '#1a4a3a', weight: 3.5,
+        fillColor: '#1a6b4a', fillOpacity: 0.18,
+        dashArray: null,
+      };
+      tipLabel = 'Nationalpark';
+    } else if (isBiosphere) {
+      // Biosphäre — purple tone, medium dashed
+      style = {
+        color: '#5a3a7a', weight: 2.5,
+        fillColor: '#7a4a9a', fillOpacity: 0.12,
+        dashArray: '10,5',
+      };
+      tipLabel = 'Biosphärenreservat';
+    } else {
+      // Naturschutzgebiet — green dashed, light fill
+      style = {
+        color: '#3a7a2a', weight: 2,
+        fillColor: '#5a9a3a', fillOpacity: 0.10,
+        dashArray: '6,5',
+      };
+      tipLabel = 'Naturschutzgebiet';
+    }
+
+    const tip = name ? `${tipLabel}: ${name}` : tipLabel;
+
+    function addPoly(rawCoords) {
+      if (!rawCoords || rawCoords.length < 3) return;
+      const coords = simplifyCoords(rawCoords, tol);
+      L.polygon(coords, style)
+        .bindTooltip(tip, { sticky: true })
+        .addTo(protectedLayer);
+    }
+
+    if (el.type === 'way' && el.geometry) {
+      addPoly(el.geometry.map(p => [p.lat, p.lon]));
+    }
+    if (el.type === 'relation' && el.members) {
+      el.members.forEach(m => {
+        if (m.type === 'way' && m.geometry && m.role !== 'inner') {
+          addPoly(m.geometry.map(p => [p.lat, p.lon]));
+        }
+      });
+    }
+  });
+}
+
+// ══════════════════════════════════════════════
+//  LOCATE
+// ══════════════════════════════════════════════
+const locBtn = document.getElementById('locate-btn');
+locBtn.addEventListener('click', () => {
+  if (!navigator.geolocation) { showStatus('GPS nicht verfügbar', 4000); return; }
+  locBtn.classList.add('loading');
+  locBtn.textContent = '…';
+
+  navigator.geolocation.getCurrentPosition(pos => {
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+    if (userMarker) map.removeLayer(userMarker);
+
+    const locIcon = L.divIcon({
+      className: '',
+      iconSize: [26,26], iconAnchor: [13,13],
+      html: `<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="rgba(242,234,216,0.93)" stroke="#1a1410" stroke-width="1.5"/><circle cx="13" cy="13" r="6" fill="#1a1410"/><circle cx="13" cy="13" r="2.5" fill="rgba(242,234,216,0.9)"/></svg>`
+    });
+    userMarker = L.marker([lat,lng], { icon: locIcon, zIndexOffset: 2000 })
+      .addTo(map)
+      .bindTooltip(`Ihr Standort · ±${Math.round(accuracy)} m`, { direction:'top', offset:[0,-12] });
+    map.flyTo([lat,lng], 13, { duration: 1.4, easeLinearity: 0.28 });
+
+    locBtn.classList.remove('loading');
+    locBtn.textContent = '⊕ Standort bestimmen';
+  }, err => {
+    locBtn.classList.remove('loading');
+    locBtn.textContent = '⊕ Standort bestimmen';
+    const msgs = { 1:'GPS verweigert — im Browser erlauben.', 2:'Standort nicht verfügbar.', 3:'GPS-Zeitüberschreitung.' };
+    showStatus(msgs[err.code]||'GPS-Fehler.', 5000);
+  }, { enableHighAccuracy:true, timeout:15000, maximumAge:0 });
+});
+
+// ══════════════════════════════════════════════
+//  CLEAR CACHE
+// ══════════════════════════════════════════════
+document.getElementById('clear-btn').addEventListener('click', async () => {
+  sessionCache.clear();
+  await dbClear();
+  lastTileKey = '';
+  protectedLayer.clearLayers();
+  standsLayer.clearLayers();
+  showStatus('Cache gewist — data wordt opnieuw geladen', 3000);
+  scheduleFetch();
+});
+
+// ══════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════
+map.on('moveend zoomend', scheduleFetch);
+
+openDB().then(() => {
+  getCacheSize().then(n => {
+    if (n > 0) showStatus(`${n} tegels in cache`, 2500);
+  });
+});
+
+// Invalidate map size on window resize (orientation change on Android)
+window.addEventListener('resize', () => {
+  setTimeout(() => map.invalidateSize(true), 200);
+});
+
+// Initial load — only after a short delay so tiles render properly
+setTimeout(() => {
+  map.invalidateSize(true);
+  scheduleFetch();
+}, 300);
+
+</script>
+</body>
+</html>
